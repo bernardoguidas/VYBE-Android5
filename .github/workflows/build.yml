@@ -1,0 +1,49 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compilar APK
+        run: |
+          SETTINGS=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -1)
+          if [ -z "$SETTINGS" ]; then
+            echo "ERRO: settings.gradle.kts nao foi enviado ao repositorio. Envie TODOS os arquivos do projeto."
+            ls -R | head -50
+            exit 1
+          fi
+          DIR=$(dirname "$SETTINGS")
+          echo "Projeto encontrado em: $DIR"
+          cd "$DIR"
+          set +e
+          gradle assembleDebug --no-daemon --console=plain > build.log 2>&1
+          CODE=$?
+          set -e
+          echo "================ ERROS DO KOTLIN (linhas e:) ================"
+          grep -E "^e: " build.log | sed 's#file://.*/app/src#app/src#' | head -80 || true
+          echo "============================================================="
+          if [ $CODE -ne 0 ]; then
+            { echo "### Erros de compilacao"; echo '```'; grep -E "^e: |What went wrong" -A2 build.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          tail -n 5 build.log
+          exit $CODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: "**/build.log"
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VYBE-Player-APK
+          path: "**/build/outputs/apk/debug/*.apk"
